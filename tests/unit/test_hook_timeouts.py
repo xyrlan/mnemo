@@ -212,3 +212,40 @@ def test_the_child_profile_file_carries_the_timeout(tmp_path: Path, monkeypatch)
     data = json.loads(written["settings"].read_text(encoding="utf-8"))
     for event, shipped in _shipped().items():
         assert [h["timeout"] for e in data["hooks"][event] for h in e["hooks"]] == [shipped]
+
+
+# --- #841: PreToolUse's bound, set from its measured runs -------------------
+
+
+def test_pre_tool_use_holds_a_stalled_call_at_most_ten_seconds():
+    """#841: in the transcripts kept on the maintainer's machine (back to
+    2026-10-13), 14 PreToolUse runs were cancelled at the 30 s bound, each
+    holding an ordinary tool call for 30 s or more, while none of the 554
+    completed runs took longer than 9,348 ms
+    (``tools/measure_hook_durations.py``). A cut costs that one call its deny
+    or enrichment, which fail-open already gives up at 30 s; the bound sits
+    just above the slowest completed run, so a stall holds the call 10 s."""
+    timeout = HOOK_DEFINITIONS["PreToolUse"]["timeout"]
+    assert 9.348 < timeout <= 10
+
+
+def test_pre_tool_use_bound_leaves_the_slow_run_watchdog_room():
+    """The slow-run row (#841) is written by a watchdog ``SLOW_MS`` after the
+    hook's ``main()`` starts; Claude Code's cut has to come after it, with
+    the interpreter's own start-up still to fit in front."""
+    from mnemo.core.hook_stages import SLOW_MS
+
+    assert HOOK_DEFINITIONS["PreToolUse"]["timeout"] * 1000 >= 2 * SLOW_MS
+
+
+def test_an_install_with_the_old_pre_tool_use_bound_is_repaired(vault: Path, tmp_path: Path):
+    """Every install written since #611 carries PreToolUse ``timeout: 30``;
+    session start brings it to the new bound through the same narrow write."""
+    claude = tmp_path / "home" / ".claude"
+    path = _pre_611(claude, timeout=30, event="PreToolUse")
+
+    (drift,) = hook_drift.scan(claude, tmp_path / "nowhere")
+    assert drift.timeouts == {"PreToolUse": (30, HOOK_DEFINITIONS["PreToolUse"]["timeout"])}
+
+    hook_drift.auto_repair(vault, claude_dir=claude, cwd=tmp_path / "nowhere")
+    assert _installed_timeouts(path)["PreToolUse"] == [HOOK_DEFINITIONS["PreToolUse"]["timeout"]]

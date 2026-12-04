@@ -52,8 +52,11 @@ def _hook_command(module: str) -> str:
 # ``timeout`` is the bound in seconds Claude Code gives each hook. Without one
 # it ends a ``SessionEnd`` hook at 1.5 s, and #593 timed ours at p50 3.7 s /
 # p99 5.3 s under load (``tools/measure_hook_durations.py``). The values are
-# #593's; this table is their one source, and a manifest test holds both
-# plugin ``hooks.json`` files to it (#611).
+# #593's, except PreToolUse's: its completed runs top out at 9.3 s, while 14
+# runs in 60 days held an ordinary tool call for the whole 30 s and more
+# (#841). A cut skips that one call's deny or enrichment, as fail-open always
+# did; the lower bound only shortens the wait. This table is the one source,
+# and a manifest test holds both plugin ``hooks.json`` files to it (#611).
 HOOK_DEFINITIONS: dict[str, dict[str, Any]] = {
     "SessionStart": {
         "module": "session_start",
@@ -71,7 +74,7 @@ HOOK_DEFINITIONS: dict[str, dict[str, Any]] = {
         "module": "pre_tool_use",
         "matcher": "Bash|Read|Edit|Write|MultiEdit",
         "async": False,
-        "timeout": 30,
+        "timeout": 10,
     },
     "SessionEnd": {
         "module": "session_end",

@@ -32,7 +32,7 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/mnemo.cmd\" hook pre_tool_use",
             "async": false,
-            "timeout": 30
+            "timeout": 10
           }
         ]
       }
