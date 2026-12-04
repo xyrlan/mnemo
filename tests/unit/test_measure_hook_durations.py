@@ -309,3 +309,108 @@ def test_a_stale_real_key_is_not_carried(tmp_path):
     bare = tmp_path / "bare"
     bare.mkdir()
     assert mhd.carry_index_key(str(bare), str(tmp_path / "bare-clone")) is False
+
+
+# --- each timed-out run (#841) -------------------------------------------------
+
+_PRE = "C:/Users/you/.local/share/uv/tools/mnemo-claude/Scripts/python.exe -m mnemo.hooks.pre_tool_use"
+
+
+def _timed_out(ts, ms, *, session, tool="Bash", use_id=None, command=_PRE, timeout_ms=30000):
+    row = _attachment(command, ms, kind="hook_cancelled", event="PreToolUse",
+                      timed_out=True, timeout_ms=timeout_ms, ts=ts)
+    row["attachment"]["hookName"] = "PreToolUse:%s" % tool
+    row["attachment"]["toolUseID"] = use_id or "toolu_%s_%s" % (session, ts)
+    row["sessionId"] = session
+    return row
+
+
+def _incident_transcripts(projects: Path) -> None:
+    # Two children whose calls were held from the same second, then a lone
+    # one a day later; around them, what must not be listed.
+    _write_jsonl(projects / "-a" / "a.jsonl", [
+        _timed_out("2026-11-10T04:08:30.885Z", 30871, session="aaaa1111", tool="Read",
+                   use_id="toolu_R"),
+        _attachment(_PRE, 900, event="PreToolUse", ts="2026-11-10T04:09:00.000Z"),
+        # The user interrupting: cancelled, not timed out.
+        _attachment(_PRE, 4000, kind="hook_cancelled", event="PreToolUse",
+                    ts="2026-11-10T04:10:00.000Z"),
+    ])
+    _write_jsonl(projects / "-b" / "b.jsonl", [
+        _timed_out("2026-11-10T04:08:31.029Z", 30883, session="bbbb2222", tool="Write"),
+        _timed_out("2026-11-11T02:11:50.607Z", 48117, session="bbbb2222", use_id="toolu_late"),
+        # Claude Code wrote this one twice.
+        _timed_out("2026-11-11T02:11:50.607Z", 48117, session="bbbb2222", use_id="toolu_late"),
+        _timed_out("2026-11-11T02:20:00.000Z", 31000, session="bbbb2222",
+                   command="'/x/.mnemo-desktop/bin/mnemo-desktop-hook' PreToolUse"),
+    ])
+
+
+def test_each_timed_out_run_is_listed_with_its_tool_and_session(tmp_path):
+    projects = tmp_path / "projects"
+    _incident_transcripts(projects)
+
+    report = mhd.measure(str(tmp_path / "vault"), str(projects))
+
+    runs = report["timed_out"]
+    assert [(r["hook"], r["session"], r["duration_ms"]) for r in runs] == [
+        ("PreToolUse:Read", "aaaa1111", 30871.0),
+        ("PreToolUse:Write", "bbbb2222", 30883.0),
+        ("PreToolUse:Bash", "bbbb2222", 48117.0),
+    ]
+    # Held from when the hook started: the attachment is stamped at its end.
+    assert runs[0]["start"] == "2026-11-10T04:08:00.014Z"
+    assert runs[1]["start"] == "2026-11-10T04:08:00.146Z"
+    assert runs[2]["end"] == "2026-11-11T02:11:50.607Z"
+    assert [r["timeout_ms"] for r in runs] == [30000.0] * 3
+    # Starts within a minute of each other are one incident.
+    assert [r["incident"] for r in runs] == [1, 1, 2]
+    text = mhd.render(report)
+    assert "3 timed out in 2 incidents" in text
+    assert "2026-11-10T04:08:00.014Z" in text and "PreToolUse:Read" in text
+
+
+def test_days_drops_older_timed_out_runs():
+    rows = [_timed_out("2020-01-01T00:00:40.000Z", 31000, session="old"),
+            _timed_out("2026-11-10T04:08:30.885Z", 30871, session="new")]
+    runs = mhd.timed_out_runs(rows, since="2026-01-01T00:00:00")
+    assert [r["session"] for r in runs] == ["new"]
+
+
+def test_a_timed_out_run_is_joined_to_the_row_it_left(tmp_path):
+    projects = tmp_path / "projects"
+    _incident_transcripts(projects)
+    vault = tmp_path / "vault"
+    # toolu_R's hook process was created 2.0 s after Claude Code started it,
+    # reached main() 0.3 s later, and was 5 s into its index load when its
+    # watchdog wrote. Rows for other calls, and a torn line, are ignored.
+    _write_jsonl(vault / ".mnemo" / "pre-tool-use-slow.jsonl", [
+        {"kind": "watchdog", "tool_use_id": "toolu_R", "session_id": "aaaa1111",
+         "main_at": "2026-11-10T04:08:02.314Z", "startup_ms": 300.0, "main_ms": 5000.0,
+         "stage": "index", "stage_ms": 4990.0, "stages": {"payload": 10.0}},
+        {"kind": "done", "tool_use_id": "toolu_other", "main_ms": 6000.0, "stages": {}},
+    ])
+    with open(vault / ".mnemo" / "pre-tool-use-slow.jsonl", "a", encoding="utf-8") as fh:
+        fh.write('{"kind": "watch')
+
+    report = mhd.measure(str(vault), str(projects))
+
+    joined, no_row, _ = report["timed_out"]
+    assert joined["slow_row"]["stage"] == "index"
+    assert joined["slow_row"]["stage_ms"] == 4990.0
+    assert joined["slow_row"]["startup_ms"] == 300.0
+    assert joined["slow_row"]["before_process_ms"] == 2000.0
+    assert no_row["slow_row"] is None
+    text = mhd.render(report)
+    assert "in index 4,990 ms" in text and "start-up 300" in text and "no row" in text
+
+
+def test_a_finished_row_names_its_slowest_stage(tmp_path):
+    row = {"kind": "done", "tool_use_id": "toolu_R", "main_at": "2026-11-10T04:08:00.100Z",
+           "startup_ms": 50.0, "main_ms": 31000.0,
+           "stages": {"payload": 5.0, "config": 30990.0, "index": 5.0}}
+    run = {"start": "2026-11-10T04:08:00.014Z", "tool_use_id": "toolu_R"}
+    where = mhd.slow_where(run, row)
+    assert where["kind"] == "done"
+    assert (where["stage"], where["stage_ms"]) == ("config", 30990.0)
+    assert where["before_process_ms"] == 36.0

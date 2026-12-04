@@ -56,6 +56,20 @@ A timed clone is a fresh copy, so its files are never-scanned files too; the
 rule-activation index key (#763) is carried over when the real vault's is
 current, so a timed start skips the rebuild exactly where the real one would.
 
+**Each timed-out run (#841).** Every attachment Claude Code wrote for a
+mnemo hook it cut at its ``timeout`` is listed: when Claude Code started the
+hook (the attachment is stamped at the cut, so its ``durationMs`` is taken
+off), the hook and tool (``PreToolUse:Bash``), the session and how long the
+call was held. Runs that started within a minute of each other share an
+incident number: many sessions held at once is the machine, not one hook's
+input. Each run is joined by its tool-use id to the row the hook left in
+``<vault>/.mnemo/pre-tool-use-slow.jsonl`` when it ran past five seconds
+(:mod:`mnemo.core.hook_stages`): the stage the time went to, the start-up
+from process creation to ``main()``, and the time from Claude Code starting
+the hook to the process existing. "no row" on a run from before that log
+existed means nothing; on a later one, the process never reached its
+watchdog: start-up alone took the time, or it never ran.
+
 A hook is mnemo's when its command runs ``mnemo.hooks.<name>`` (``mnemo
 init``'s settings entries) or ``hook <name>`` through mnemo's launcher (the
 plugin's ``hooks.json``). ``mnemo-desktop``'s hook is a different program and
@@ -77,6 +91,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
+from mnemo.core.hook_stages import SLOW_LOG  # noqa: E402
 from mnemo.core.log_utils import iter_rotated_rows  # noqa: E402
 from mnemo.core.reflex.judge import DEFAULT_TIMEOUT_S  # noqa: E402
 from mnemo.core.reflex.judge_stats import percentile  # noqa: E402
@@ -268,6 +283,105 @@ def _when(stamp: Any) -> Optional[datetime]:
         return None
 
 
+def _stamp(when: datetime) -> str:
+    """``when`` as Claude Code stamps a transcript row: UTC, milliseconds, ``Z``."""
+    when = when.astimezone(timezone.utc)
+    return when.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (when.microsecond // 1000)
+
+
+def timed_out_runs(rows: Iterable[Dict[str, Any]], *, since: Optional[str] = None,
+                   gap_s: float = 60.0) -> List[Dict[str, Any]]:
+    """Each mnemo hook run Claude Code cut at its timeout, oldest start first (#841).
+
+    ``start`` is when Claude Code started the hook: the attachment is stamped
+    when it gave up, ``durationMs`` after. A run whose start is within
+    *gap_s* of the one before it shares its ``incident``. A row Claude Code
+    wrote twice (same session, tool use, stamp and duration) is one run.
+    """
+    seen = set()
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        attachment = row.get("attachment")
+        if not isinstance(attachment, dict) or not attachment.get("timedOut"):
+            continue
+        hook = mnemo_hook(attachment.get("command"))
+        ms = _number(attachment.get("durationMs"))
+        end = str(row.get("timestamp") or "")
+        ended = _when(end)
+        if hook is None or ms is None or ended is None:
+            continue
+        if since and end < since:
+            continue
+        session = str(row.get("sessionId") or "")
+        use_id = str(attachment.get("toolUseID") or "")
+        key = (session, use_id, end, ms)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "start": _stamp(ended - timedelta(milliseconds=ms)),
+            "end": end,
+            "hook": str(attachment.get("hookName") or HOOKS[hook]),
+            "session": session,
+            "tool_use_id": use_id,
+            "duration_ms": ms,
+            "timeout_ms": _number(attachment.get("timeoutMs")),
+        })
+    out.sort(key=lambda r: r["start"])
+    incident, last = 0, None
+    for run in out:
+        started = _when(run["start"])
+        if last is None or (started - last).total_seconds() > gap_s:
+            incident += 1
+        run["incident"] = incident
+        last = started
+    return out
+
+
+def slow_rows(vault_root: str) -> Dict[str, Dict[str, Any]]:
+    """The slow-run rows PreToolUse left (#841), by tool-use id; a ``done``
+    row, which has every stage, over the watchdog's."""
+    from pathlib import Path
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for row in iter_rotated_rows(Path(vault_root) / SLOW_LOG):
+        use_id = row.get("tool_use_id")
+        if not use_id:
+            continue
+        if row.get("kind") == "done" or use_id not in out:
+            out[str(use_id)] = row
+    return out
+
+
+def slow_where(run: Dict[str, Any], row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Where *run*'s time went, from its slow-run *row*; ``None`` without one.
+
+    ``stage`` is the stage the watchdog found running or, in a ``done`` row,
+    the slowest. ``before_process_ms`` is from Claude Code starting the hook
+    to the hook's process existing: the shell and the launcher in front of
+    the interpreter, and the system creating it.
+    """
+    if not row:
+        return None
+    out: Dict[str, Any] = {"kind": row.get("kind"), "main_ms": _number(row.get("main_ms")),
+                           "startup_ms": _number(row.get("startup_ms"))}
+    if row.get("kind") == "done":
+        stages = {k: float(v) for k, v in (row.get("stages") or {}).items()
+                  if _number(v) is not None}
+        slowest = max(stages, key=lambda k: stages[k]) if stages else None
+        out["stage"] = slowest
+        out["stage_ms"] = stages[slowest] if slowest else None
+    else:
+        out["stage"] = row.get("stage")
+        out["stage_ms"] = _number(row.get("stage_ms"))
+    main_at, started = _when(row.get("main_at")), _when(run.get("start"))
+    out["before_process_ms"] = None
+    if main_at is not None and started is not None and out["startup_ms"] is not None:
+        out["before_process_ms"] = round(
+            (main_at - started) / timedelta(milliseconds=1) - out["startup_ms"], 1)
+    return out
+
+
 def _is_prompt(row: Dict[str, Any]) -> bool:
     if row.get("type") != "user" or row.get("isMeta"):
         return False
@@ -358,15 +472,19 @@ def measure(vault_root: str, projects_root: str, *, days: Optional[int] = None,
             if gap is not None:
                 yield gap
 
+    rows = list(_all())
+    slow = slow_rows(vault_root)
     out = {
         "days": days,
         "transcripts": len(transcripts),
         "judge": judge_rows(iter_rotated_rows(Path(log)), wall_ms=wall_ms, since=since),
-        "hooks": hook_durations(_all(), since=since),
+        "hooks": hook_durations(rows, since=since),
+        "timed_out": [dict(run, slow_row=slow_where(run, slow.get(run["tool_use_id"])))
+                      for run in timed_out_runs(rows, since=since)],
         "first_prompt": prompt_holds(_gaps()),
     }
     if stamps is not None:
-        runs = [r for r in start_runs(_all()) if not since or r["at"] >= since]
+        runs = [r for r in start_runs(rows) if not since or r["at"] >= since]
         out["first_after"] = first_after(runs, stamps)
     return out
 
@@ -606,6 +724,7 @@ def render(report: Dict[str, Any]) -> str:
         lines.append("  %-20s %6d %8s %8s %8s %8s  %s" % (
             entry["event"], done["n"], _ms(done["p50"]), _ms(done["p95"]),
             _ms(done["p99"]), _ms(done["max"]), cancelled))
+    lines += render_timed_out(report.get("timed_out") or [])
     split = report.get("first_after")
     if split:
         first, rest = split["first"], split["rest"]
@@ -625,6 +744,35 @@ def render(report: Dict[str, Any]) -> str:
                       _ms(held["slow_ms"]), held["slow_prompt_within"],
                       held["slow_prompt_within_s"], held["slow_prompt_before_hook_end"])]
     return "\n".join(lines)
+
+
+def _where_text(where: Optional[Dict[str, Any]]) -> str:
+    if not where:
+        return "no row"
+    if where["kind"] == "done":
+        text = "done; slowest %s %s ms" % (where["stage"], _ms(where["stage_ms"]))
+    else:
+        text = "in %s %s ms (%s)" % (where["stage"], _ms(where["stage_ms"]), where["kind"])
+    if where["startup_ms"] is not None:
+        text += "; start-up %s ms" % _ms(where["startup_ms"])
+    if where["before_process_ms"] is not None:
+        text += "; before the process %s ms" % _ms(where["before_process_ms"])
+    return text
+
+
+def render_timed_out(runs: List[Dict[str, Any]]) -> List[str]:
+    if not runs:
+        return ["", "timed-out mnemo hooks: none"]
+    lines = ["", "timed-out mnemo hooks: %d timed out in %d incidents (started = when Claude "
+             "Code started the hook; where = its slow-run row, #841):"
+             % (len(runs), runs[-1]["incident"]),
+             "  %3s  %-24s  %-18s  %-8s  %9s  %s" % ("inc", "started (UTC)", "hook", "session",
+                                                   "held ms", "where")]
+    for run in runs:
+        lines.append("  %3d  %-24s  %-18s  %-8s  %9s  %s" % (
+            run["incident"], run["start"], run["hook"], run["session"][:8],
+            _ms(run["duration_ms"]), _where_text(run.get("slow_row"))))
+    return lines
 
 
 def render_phases(breakdown: Dict[str, Any]) -> str:

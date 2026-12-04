@@ -11,6 +11,9 @@ Two responsibilities:
 
 Fail-open absolute: any exception at any stage returns exit code 0 with empty
 stdout. This hook MUST NEVER block Claude Code from running.
+
+A run past ``hook_stages.SLOW_MS`` leaves one row saying which stage its time
+went to (#841); see :mod:`mnemo.core.hook_stages`. A normal run writes nothing.
 """
 from __future__ import annotations
 
@@ -27,6 +30,9 @@ _ENRICH_TOOLS = frozenset({"Read", "Edit", "Write", "MultiEdit"})
 #: Claude Code reads the account spelling of a memory file without asking.
 _MEMORY_WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
 
+#: This run's stage clock while :func:`main` runs (#841), else ``None``.
+_clock = None
+
 
 def main() -> int:
     # Nothing at all inside a session mnemo launched for itself (#329): the
@@ -38,6 +44,17 @@ def main() -> int:
     if hooks_off():
         return 0
 
+    global _clock
+    _clock = _start_clock()
+    try:
+        return _main()
+    finally:
+        clock, _clock = _clock, None
+        if clock is not None:
+            clock.finish()
+
+
+def _main() -> int:
     try:
         payload = json.load(sys.stdin)
     except Exception:
@@ -46,9 +63,39 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
 
+    _note(payload)
     if _is_grok(payload):
         return _grok(payload)
     return _run(payload)
+
+
+def _start_clock():
+    try:
+        from mnemo.core.hook_stages import Stages
+
+        return Stages()
+    except Exception:  # noqa: BLE001 — untimed, not unrun
+        return None
+
+
+def _stage(name: str) -> None:
+    """Start stage *name* of this run's clock; nothing outside :func:`main`."""
+    try:
+        if _clock is not None:
+            _clock.enter(name)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _note(payload: dict, vault=None) -> None:
+    """Tell the clock which call this is and, once known, where the vault is."""
+    try:
+        if _clock is not None:
+            _clock.note(payload)
+            if vault is not None:
+                _clock.vault = vault
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _run(payload: dict) -> int:
@@ -56,6 +103,7 @@ def _run(payload: dict) -> int:
     # to its real path (#637). Before every gate below: it reads no vault and
     # no config, and a session in a temp dir or with enforcement and
     # enrichment both off is stopped by the same prompt.
+    _stage("memory_write")
     rewrite, redirect = _memory_write(payload)
     if redirect is not None:
         _emit_deny(_Reason(redirect))
@@ -85,6 +133,7 @@ def _grok(payload: dict) -> int:
     context waiting for this session goes out ahead of any enrichment, once.
     A denied call takes none; the next call does. Fail-open throughout.
     """
+    _stage("grok")
     try:
         from mnemo.core.grok import hooks as grok
 
@@ -102,6 +151,7 @@ def _grok(payload: dict) -> int:
     with contextlib.redirect_stdout(buf):
         _run(payload)
     out = buf.getvalue()
+    _stage("grok_context")
     try:
         if not grok.is_deny(out):
             out = grok.with_context(out, _grok_pending(payload))
@@ -183,16 +233,21 @@ def _rules(payload: dict, rewrite: Optional[dict]) -> bool:
     """Enforcement and enrichment. True when an envelope went out: a deny, or
     an enrichment that carries *rewrite* with it, since a hook prints one."""
     try:
+        _stage("config")
         from mnemo.core import config, errors, paths
         from mnemo.core.hook_guard import throwaway_session
 
         cfg = config.load_config()
         vault = paths.vault_root(cfg)
+        _note(payload, vault)
         # Before every other gate (#597): publishing a private repo's name is
         # a leak from any session, a throwaway one included, and the check
         # stands on <vault>/.mnemo/private-names.tsv alone, not on config.
-        if payload.get("tool_name") == _ENFORCE_TOOL and _private_name_deny(payload, vault):
-            return True
+        if payload.get("tool_name") == _ENFORCE_TOOL:
+            _stage("private_names")
+            if _private_name_deny(payload, vault):
+                return True
+        _stage("gates")
         # A session in a temp, pytest or job-scratch dir writes nothing into
         # a vault that outlives it (#420). See hook_guard.throwaway_session.
         if throwaway_session(payload.get("cwd") or os.getcwd(), vault):
@@ -208,6 +263,7 @@ def _rules(payload: dict, rewrite: Optional[dict]) -> bool:
         if not errors.should_run(vault):
             return False
 
+        _stage("index")
         from mnemo.core import rule_activation as ra
         from mnemo.core.agent import resolve_canonical_agent
 
@@ -223,7 +279,9 @@ def _rules(payload: dict, rewrite: Optional[dict]) -> bool:
         if index is None:
             return False
 
+        _stage("project")
         project = resolve_canonical_agent(cwd).name
+        _stage("decision")
 
         # Enforcement first — if a deny fires, never continue to enrichment
         if enf_enabled and tool_name == _ENFORCE_TOOL:
