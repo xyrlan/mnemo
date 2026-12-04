@@ -8,6 +8,13 @@ a ``SessionEnd`` open.
 
 It runs ``git`` and ``gh`` and nothing else — never ``claude`` — so it cannot
 fire a hook of its own (#329).
+
+**Outside readers.** The ``short_id`` this command puts on every
+``child-reports.jsonl`` row is what mnemo-desktop keys a child's notice by
+(``src-tauri/src/mission.rs``, ``notices_from``). The fields it takes are
+pinned in ``tests/contracts/vault-files.released.json``: renaming one, dropping
+it or changing its type fails ``tests/unit/test_vault_file_contract.py`` unless
+that file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

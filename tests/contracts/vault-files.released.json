@@ -1,0 +1,249 @@
+{
+  "about": "The <vault>/.mnemo/ files a program other than mnemo reads, and what it takes from each row. tests/unit/test_vault_file_contract.py runs every writer named here and fails when a row it writes no longer carries a field below, or carries it with a type the field does not allow. A field not named here is free to add. Breaking one on purpose means editing this file in the same change (#835). Types: null, boolean, integer, number (any number, an integer too), string, string(<format>), object, array, array<T>; alternatives with |; a dotted name is a field inside an object.",
+  "formats": {
+    "utc-z": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z",
+    "local-offset": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?[+-]\\d\\d:?\\d\\d",
+    "local-naive": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?"
+  },
+  "constants": {
+    "mnemo.core.sessions.held_notices.HOLD_DAYS": 14
+  },
+  "files": {
+    "reflex-log.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/memory_trail/logs.rs",
+        "mnemo-desktop src-tauri/src/memory_feed.rs",
+        "mnemo-desktop src-tauri/src/vault.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.hooks.user_prompt_submit", "mnemo.core.reflex.judge", "mnemo.core.reflex.decide"],
+      "rotates": true,
+      "rows": {
+        "emission": {
+          "ts": "string(utc-z)",
+          "session_id": "string",
+          "project": "string",
+          "emitted": "array<string>",
+          "scores": "array<number>",
+          "silence_reason": "null",
+          "candidates": "array<array<number|string>>",
+          "thresholds.doc_count": "integer",
+          "judge.scores": "array<array<number|string>>"
+        },
+        "silence": {
+          "ts": "string(utc-z)",
+          "session_id": "string",
+          "project": "string",
+          "emitted": "array<string>",
+          "silence_reason": "string",
+          "candidates": "array<array<number|string>>",
+          "thresholds.doc_count": "integer",
+          "judge.scores": "array<array<number|string>>"
+        }
+      }
+    },
+    "mcp-access-log.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/memory_trail/logs.rs",
+        "mnemo-desktop src-tauri/src/memory_feed.rs",
+        "mnemo-desktop src-tauri/src/vault.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.core.mcp.server", "mnemo.core.mcp.access_log"],
+      "rotates": true,
+      "rows": {
+        "read_mnemo_rule": {
+          "timestamp": "string(utc-z)",
+          "tool": "string",
+          "session_id": "string|null",
+          "project": "string|null",
+          "args.slug": "string",
+          "hit_slugs": "array<string>",
+          "result_count": "integer",
+          "elapsed_ms": "number"
+        },
+        "list_rules_by_topic": {
+          "timestamp": "string(utc-z)",
+          "tool": "string",
+          "session_id": "string|null",
+          "project": "string|null",
+          "args.topic": "string",
+          "args.query": "string",
+          "hit_slugs": "array<string>",
+          "result_count": "integer",
+          "elapsed_ms": "number"
+        },
+        "session_start.inject": {
+          "timestamp": "string(utc-z)",
+          "tool": "string",
+          "session_id": "string|null",
+          "project": "string|null",
+          "agent": "string",
+          "result_count": "integer"
+        }
+      }
+    },
+    "briefing-log.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/memory_trail/logs.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.core.mcp.access_log"],
+      "rotates": true,
+      "rows": {
+        "read": {
+          "timestamp": "string(utc-z)",
+          "reader_session_id": "string|null",
+          "session_id": "string",
+          "project": "string",
+          "path": "string",
+          "date": "string",
+          "source": "string|null",
+          "entries": "integer|null"
+        }
+      }
+    },
+    "friction-ledger.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/memory_trail/logs.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.core.friction.ledger"],
+      "rotates": true,
+      "rows": {
+        "correction": {
+          "ts": "string(utc-z)",
+          "session_id": "string",
+          "project": "string",
+          "quote": "string",
+          "rule_text": "string",
+          "origin": "string",
+          "backfilled": "boolean"
+        }
+      }
+    },
+    "learned.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/memory_trail/logs.rs",
+        "mnemo-desktop src-tauri/src/memory_feed.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.core.learned"],
+      "rotates": false,
+      "rows": {
+        "promoted": {
+          "seq": "integer",
+          "ts": "string(local-naive)|string(utc-z)",
+          "slug": "string",
+          "name": "string|null",
+          "projects": "array<string>"
+        }
+      }
+    },
+    "denial-log.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/memory_feed.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.core.rule_activation.activity_log"],
+      "rotates": true,
+      "rows": {
+        "denial": {
+          "timestamp": "string(utc-z)",
+          "slug": "string",
+          "project": "string",
+          "tool": "string"
+        }
+      }
+    },
+    "enrichment-log.jsonl": {
+      "readers": ["mnemo-desktop src-tauri/src/pulse.rs"],
+      "writers": ["mnemo.core.rule_activation.activity_log"],
+      "rotates": true,
+      "rows": {
+        "enrichment": {
+          "timestamp": "string(utc-z)",
+          "project": "string",
+          "hit_slugs": "array<string>",
+          "tool_name": "string",
+          "file_path": "string"
+        }
+      }
+    },
+    "inbox-offers.jsonl": {
+      "readers": ["mnemo-desktop src-tauri/src/install_review.rs"],
+      "writers": ["mnemo.core.inbox"],
+      "rotates": true,
+      "rows": {
+        "review_decision": {
+          "event": "string",
+          "project": "string",
+          "via": "string"
+        }
+      }
+    },
+    "dispatch-parents.jsonl": {
+      "readers": [
+        "mnemo-desktop src-tauri/src/mission.rs",
+        "mnemo-desktop src-tauri/src/pulse.rs"
+      ],
+      "writers": ["mnemo.core.sessions.parents"],
+      "rotates": false,
+      "rows": {
+        "link": {
+          "short_id": "string",
+          "parent_session": "string"
+        }
+      }
+    },
+    "child-agents.jsonl": {
+      "readers": ["mnemo-desktop src-tauri/src/mission/grok.rs"],
+      "writers": ["mnemo.core.sessions.child_agents"],
+      "rotates": false,
+      "rows": {
+        "agent": {
+          "short_id": "string",
+          "agent": "string",
+          "session_id": "string",
+          "home": "string|null",
+          "cwd": "string"
+        }
+      }
+    },
+    "child-reports.jsonl": {
+      "readers": ["mnemo-desktop src-tauri/src/mission.rs"],
+      "writers": ["mnemo.core.sessions.report_card", "mnemo.cli.commands.child_report"],
+      "rotates": false,
+      "rows": {
+        "finished": {
+          "ts": "string(local-offset)|string(utc-z)",
+          "short_id": "string",
+          "delivered": "boolean|null"
+        },
+        "finished_undelivered": {
+          "ts": "string(local-offset)|string(utc-z)",
+          "short_id": "string",
+          "delivered": "boolean|null"
+        }
+      }
+    },
+    "held-notices.jsonl": {
+      "readers": ["mnemo-desktop src-tauri/src/mission.rs"],
+      "writers": ["mnemo.core.sessions.held_notices"],
+      "rotates": false,
+      "rows": {
+        "notice": {
+          "id": "string",
+          "ts": "string(utc-z)|string(local-offset)",
+          "parent": "string",
+          "short_id": "string",
+          "text": "string"
+        },
+        "claim": {
+          "claimed": "string",
+          "ts": "string(utc-z)|string(local-offset)"
+        }
+      }
+    }
+  }
+}

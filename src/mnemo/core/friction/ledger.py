@@ -33,6 +33,13 @@ months of history and the backfill's projected 500–600 rows do not fill one
 file — so nothing is lost today. If the report ever wants a window longer
 than that, widening it is a change to the shared rotation, not to this
 module, and it belongs in the piece that needs it.
+
+**Outside readers.** mnemo-desktop reads ``friction-ledger.jsonl`` and its
+``.1`` (``src-tauri/src/memory_trail/logs.rs``, ``pulse.rs``) to show the
+corrections a session was given. The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

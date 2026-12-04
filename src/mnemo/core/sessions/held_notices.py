@@ -24,6 +24,14 @@ address row was (:func:`.inbox.record`). Undelivered notices are rare (15 in
 What this carries is what the socket would have: "a child of yours finished".
 It is injected as context, never as a user turn, and must never carry
 approval (see :mod:`.inbox`).
+
+**Outside readers.** mnemo-desktop reads ``held-notices.jsonl``
+(``src-tauri/src/mission.rs``, ``notices_from``) and copies :data:`HOLD_DAYS`
+as its ``HOLD_MS``, so the constant is pinned with the fields. The fields it
+takes are pinned in ``tests/contracts/vault-files.released.json``: renaming
+one, dropping it or changing its type fails
+``tests/unit/test_vault_file_contract.py`` unless that file changes in the same
+commit. Adding a field is free.
 """
 from __future__ import annotations
 

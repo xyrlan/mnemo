@@ -3,6 +3,14 @@
 Fail-open absolute: any exception returns exit 0 with empty stdout. The
 hook runs on every prompt; a regression here would stall every Claude
 turn. Follow the defensive patterns from pre_tool_use.py / session_start.py.
+
+**Outside readers.** mnemo-desktop reads ``reflex-log.jsonl`` and its ``.1``
+(``src-tauri/src/memory_trail/logs.rs``, ``memory_feed.rs``, ``vault.rs``,
+``pulse.rs``) to show what a session was handed and what it nearly was. The
+fields it takes are pinned in ``tests/contracts/vault-files.released.json``:
+renaming one, dropping it or changing its type fails
+``tests/unit/test_vault_file_contract.py`` unless that file changes in the same
+commit. Adding a field is free.
 """
 from __future__ import annotations
 
