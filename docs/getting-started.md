@@ -66,6 +66,70 @@ That strips the hooks the old install wrote, leaving a timestamped backup
 beside each settings file. The plugin's own hooks are unaffected, and your
 vault is never touched.
 
+### Updating
+
+```bash
+mnemo update             # update in place, refresh the hooks, name what still runs the old code
+mnemo update --dry-run   # say how this copy was installed and what would run, then stop
+```
+
+`mnemo update` works out how this copy was installed and runs that
+installer's in-place update, which leaves the tool environment where it is,
+so it goes through with Claude Code sessions open:
+
+| installed with | `mnemo update` runs |
+|---|---|
+| `uv tool install` (from PyPI or git) | `uv tool upgrade mnemo-claude` |
+| `pipx install` | `pipx upgrade mnemo-claude` |
+| `pip install --user` | `python -m pip install --user --upgrade mnemo-claude` |
+| npm (B above) | whichever of those three it installed with |
+| the plugin (A above) | nothing: update the plugin with `/plugin`, and the next session fetches the binary for its version |
+| an editable checkout | nothing: `git pull` in the checkout |
+
+`uv tool upgrade` moves a git install to its branch's new head. Running the
+command from the table yourself updates just as well; `mnemo update` adds
+three things around it. It refreshes mnemo's hooks in
+`~/.claude/settings.json` to the new version's shape (`mnemo init
+--hooks-only`), so a changed matcher or timeout reaches your install. It
+names the processes still on the previous version. And if the installer
+fails, it says whether mnemo still imports, and how to put it back if it
+does not. On Windows, a `mnemo update` typed in a terminal runs through
+`~/.local/bin/mnemo.exe`, which uv would fail to overwrite. Windows lets a
+running executable be renamed but not replaced, so the command moves it to
+`mnemo.exe.update-<pid>.old` for the duration and the next run deletes it.
+
+**Do not reinstall while a session is open on Windows.** Every open Claude
+Code session runs mnemo's MCP server on the tool environment's own
+interpreter, and Windows will not delete a running executable. Anything that
+recreates the environment (`uv tool install --reinstall` or `--force`,
+`pipx reinstall`, uninstall then install) deletes mnemo first and then stops
+at the interpreter:
+
+```
+error: failed to remove directory `~\.local\share\uv\tools\mnemo-claude\Scripts`: Access is denied. (os error 5)
+```
+
+From then on `mnemo` and every hook in every open session fail with
+`ModuleNotFoundError: No module named 'mnemo'`. To put it back, sessions
+still open:
+
+```bash
+uv tool upgrade mnemo-claude     # reinstalls into the same environment
+```
+
+If that fails as well, close every Claude Code session and run the install
+again (`uv tool install --reinstall mnemo-claude`, or
+`git+https://github.com/xyrlan/mnemo.git` for a git install).
+
+**What keeps running the old code.** Hooks start fresh every time, so the
+next one runs the new version. An open session's MCP server and a
+`pr-follow` watcher do not: each keeps the modules it loaded at start and
+imports anything else from the new version when it first needs it. Where the
+two do not fit, it stops on the error: the MCP server exits and its session
+loses mnemo's tools, and the watcher ends. `mnemo update` lists both. Reconnect
+the MCP server with `/mcp` (or restart the session). A watcher retires
+within a day, and the next one starts on the new version.
+
 ## Five minutes
 
 The shortest path from "installed" to "it remembered something I said". Four

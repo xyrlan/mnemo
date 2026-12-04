@@ -308,6 +308,21 @@ and Python can reach. Avoid `*`, `?`, and newlines.
 Supported. The plugin needs `bash` on `PATH` (Git for Windows provides it);
 without it, hooks skip silently rather than erroring.
 
+## `No module named 'mnemo'` after an update, on Windows
+
+The update recreated the tool environment (`uv tool install --reinstall`,
+`--force`, `pipx reinstall`) while a Claude Code session was open. The
+session's MCP server holds the environment's interpreter, so the reinstall
+deleted mnemo and then stopped with `Access is denied. (os error 5)`. Put it
+back without closing anything:
+
+```bash
+uv tool upgrade mnemo-claude
+```
+
+and update with `mnemo update` from then on: it updates in place. See
+[Updating](getting-started.md#updating).
+
 ## `mnemo sessions` says there are none, but I have some running
 
 ```
