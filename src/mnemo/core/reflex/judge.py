@@ -48,6 +48,13 @@ The client, the key and the TLS context are :mod:`mnemo.core.mcp.rerank`'s,
 imported rather than copied — one TypeSafe key per machine serves both stages
 (same ``TYPESAFE_API_KEY``, same ``~/.mnemo/secrets.json`` entry), and a
 second copy of the CA-bundle workaround is a second thing to get wrong.
+
+**Outside readers.** The ``info`` :func:`ask` returns is the ``judge`` object
+of a ``reflex-log.jsonl`` row, and mnemo-desktop reads its ``scores``
+(``src-tauri/src/memory_trail/logs.rs``). The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

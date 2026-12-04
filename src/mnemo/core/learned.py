@@ -20,6 +20,13 @@ largest seqs. The markers are consulted too, because they outlive a
 Every reader here is called from a hook, so ``pending``, ``pending_count`` and
 ``mark_announced`` swallow I/O and parse failures and return an empty answer;
 only ``record`` (called from extraction, which already wraps it) may raise.
+
+**Outside readers.** mnemo-desktop reads ``learned.jsonl``
+(``src-tauri/src/memory_trail/logs.rs``, ``memory_feed.rs``, ``pulse.rs``) and
+knows it is rewritten in place, with no ``.1``. The fields it takes are pinned
+in ``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

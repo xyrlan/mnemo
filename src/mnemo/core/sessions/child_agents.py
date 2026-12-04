@@ -35,6 +35,13 @@ Append-only, one JSON object per line, like the parent and grant logs beside
 it; the later line for a short id wins. Writing and reading both fail open:
 a record that cannot be written costs the readers this child, never the
 dispatch.
+
+**Outside readers.** mnemo-desktop reads ``child-agents.jsonl`` the way
+:func:`read` does (``src-tauri/src/mission/grok.rs``, ``LEDGER``). The fields
+it takes are pinned in ``tests/contracts/vault-files.released.json``: renaming
+one, dropping it or changing its type fails
+``tests/unit/test_vault_file_contract.py`` unless that file changes in the same
+commit. Adding a field is free.
 """
 from __future__ import annotations
 

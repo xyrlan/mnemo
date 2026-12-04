@@ -25,6 +25,14 @@ quoted as the child's and bounded; mnemo does not check it.
 settled that a socket message is never the maintainer. Every notice opens
 with :data:`~mnemo.core.sessions.inbox.NOTICE_PREFIX`, which also keeps it out
 of the unblock detector.
+
+**Outside readers.** mnemo-desktop reads ``child-reports.jsonl``
+(``src-tauri/src/mission.rs``, ``notices_from``) with ``held-notices.jsonl`` to
+tell whether a child's notice was delivered or is held. Its ``short_id`` comes
+from :mod:`mnemo.cli.commands.child_report`. The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

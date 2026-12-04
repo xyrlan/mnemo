@@ -4,6 +4,13 @@ Both helpers are fail-open: never raise. Log-path rotation uses
 :func:`mnemo.core.log_utils.rotate_if_needed`.
 
 Extracted from the v0.8 rule_activation.py monolith in v0.9 PR G.
+
+**Outside readers.** mnemo-desktop reads ``denial-log.jsonl``
+(``src-tauri/src/memory_feed.rs``, ``pulse.rs``) and ``enrichment-log.jsonl``
+(``pulse.rs``). The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

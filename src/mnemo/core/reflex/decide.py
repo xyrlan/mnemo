@@ -10,6 +10,14 @@ Nothing in this module reads config files, touches the session cache, or
 writes a log line. Callers pass the resolved reflex config and the per-project
 threshold overrides in; they get back what was accepted, why nothing was, and
 the receipt the decision was made on.
+
+**Outside readers.** The ``thresholds`` a decision carries become the
+``thresholds`` object of a ``reflex-log.jsonl`` row, and mnemo-desktop reads
+its ``doc_count`` as the vault's rule count
+(``src-tauri/src/memory_trail/logs.rs``). The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

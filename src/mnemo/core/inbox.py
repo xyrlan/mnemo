@@ -53,6 +53,13 @@ invisible to recall, and only the archived one stops costing the queue.
 Nothing else expires — a multi-source or other page the judge would keep, or
 never judged, waits for a human however old. The expiry is logged as
 ``expired``, never as a decision, and :func:`restore` undoes it (or a drop).
+
+**Outside readers.** mnemo-desktop reads ``inbox-offers.jsonl`` and its ``.1``
+(``src-tauri/src/install_review.rs``) for a project's ``promoted`` or
+``dropped`` row ``via`` a review. The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

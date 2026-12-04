@@ -1,4 +1,13 @@
-"""MCP access-log writer — JSONL telemetry for tool calls."""
+"""MCP access-log writer — JSONL telemetry for tool calls.
+
+**Outside readers.** mnemo-desktop reads ``mcp-access-log.jsonl``
+(``src-tauri/src/memory_trail/logs.rs``, ``memory_feed.rs``, ``vault.rs``,
+``pulse.rs``) and ``briefing-log.jsonl`` (``memory_trail/logs.rs``,
+``pulse.rs``), each with its ``.1``. The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
+"""
 from __future__ import annotations
 
 import hashlib

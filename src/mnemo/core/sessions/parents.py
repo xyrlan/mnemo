@@ -48,6 +48,13 @@ a notice reaches it through its own account's leader: :func:`record` writes
 it once into :mod:`mnemo.core.sessions.child_agents`, keyed by
 ``paths.short_id``. With no ``GROK_SESSION_ID`` in the environment nothing
 here differs from before, byte for byte.
+
+**Outside readers.** mnemo-desktop reads ``dispatch-parents.jsonl`` itself
+(``src-tauri/src/mission.rs``, ``dispatch_parents``; ``pulse.rs``) rather than
+through ``mnemo sessions --json``. The fields it takes are pinned in
+``tests/contracts/vault-files.released.json``: renaming one, dropping it or
+changing its type fails ``tests/unit/test_vault_file_contract.py`` unless that
+file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 

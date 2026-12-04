@@ -12,6 +12,14 @@ architectural choice (consistent with the hand-rolled frontmatter parser).
 
 Notifications (``id`` absent) are silently consumed — not replied to — per
 JSON-RPC 2.0 §4.1. Unknown methods return -32601, unknown tools return -32602.
+
+**Outside readers.** Every tool call appends a row to ``mcp-access-log.jsonl``
+(:mod:`.access_log`), and mnemo-desktop reads those rows and their ``.1``
+(``src-tauri/src/memory_trail/logs.rs``, ``memory_feed.rs``, ``vault.rs``,
+``pulse.rs``) to show which rules a session read. The fields it takes are
+pinned in ``tests/contracts/vault-files.released.json``: renaming one, dropping
+it or changing its type fails ``tests/unit/test_vault_file_contract.py`` unless
+that file changes in the same commit. Adding a field is free.
 """
 from __future__ import annotations
 
