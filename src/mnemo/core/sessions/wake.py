@@ -30,6 +30,17 @@ children woken that way would be six copies racing six originals over six
 trees. :func:`wake` therefore refuses anything that is not a full id, and
 checks the output for the copy note afterwards.
 
+**What a ``None`` means, measured (#836).** Callers count ``None`` as "the
+child is working again", and nothing after the command checks it. On
+2026-12-04 ``tools/measure_wake_starts.py`` checked the 50 wakes recorded on
+the maintainer's machine (all pr-follow, 2026-10-15 to 2026-12-03). All 50
+nudges are in the child's transcript, and each one is followed by an
+assistant entry, 1.9 to 24.7 s later (median 5.1 s). No wake returned
+success and then left the child idle, so a ``None`` carries no separate
+"not started" case. herdr's 5 s bound from submit to ``working`` would
+have flagged 26 of the 50 if it were read off transcript timestamps, so it
+should not be copied that way.
+
 **Options the CLI no longer honours (#822).** The restored options are the
 ones saved at spawn, and Claude Code 2.1.321 does not run every saved shape the
 way it ran it before. A lean child in ``bypassPermissions`` dispatched before
