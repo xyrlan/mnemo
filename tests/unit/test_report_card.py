@@ -316,7 +316,7 @@ def test_the_card_opens_with_the_marker_and_says_it_is_not_the_user(tmp_path: Pa
     assert text.startswith(inbox.NOTICE_PREFIX)
     assert text.splitlines()[0] == '<mnemo-child-finished id="c0da0f55" state="ci-running">'
     assert "not your user speaking" in text
-    assert "c0da0f55 finished (#7)" in text
+    assert "c0da0f55 finished (r#7)" in text  # r: the PR URL's repository (#842)
     assert "PR #12 open, ready for review, +40 −3 in 2 files" in text
     assert "checks: 1 pass, 1 pending; mnemo will post again when they settle" in text
     assert "the child's own words (mnemo did not check them)" in text
@@ -638,3 +638,139 @@ def test_a_failed_ref_read_is_not_read_as_never_pushed(tmp_path: Path, _master) 
     assert card.not_pushed is None and not card.never_pushed
     assert "- tree: 2 commits not in any PR\n" in rc.render(card) + "\n"
     assert "pushed" not in rc._tree_line(card)
+
+
+# --- which repository the target is in (#842) ----------------------------------
+#
+# A parent can dispatch into another repository than its own. "#579" alone
+# reads as an issue of the parent's repo; the headline names the repository
+# whenever it can be read, and the tag line never changes.
+
+ORIGIN = ("git", "remote", "get-url", "origin")
+
+
+def _origin_asked(run: Fake) -> List[Optional[str]]:
+    return [cwd for argv, cwd in run.calls if tuple(argv[:4]) == ORIGIN]
+
+
+def _no_pr(origin: Tuple[int, str, str]) -> Fake:
+    return Fake({
+        ("git", "rev-parse", "--abbrev-ref", "HEAD"): (0, "fix/issue-579\n", ""),
+        ("git", "status", "--porcelain"): (0, "", ""),
+        ("gh", "pr", "list"): (0, "[]", ""),
+        ("git", "rev-list", "--count"): (0, "0\n", ""),
+        ORIGIN: origin,
+    })
+
+
+def test_an_issue_child_with_a_pr_is_named_by_the_repository_of_its_pr(tmp_path: Path) -> None:
+    # The PR's URL outranks origin: a PR opened from a fork lives upstream,
+    # where the issue is.
+    tree = tmp_path / "desk-wt-579"
+    tree.mkdir()
+    run = _open_pr_runner("pass", url="https://github.com/you/mnemo-desktop/pull/12")
+    run.table[ORIGIN] = (0, "https://github.com/you/a-fork.git\n", "")
+
+    text = rc.render(rc.gather("f6f12d85", cwd=str(tree), run=run))
+
+    assert text.splitlines()[1].startswith("f6f12d85 finished (mnemo-desktop#579). ")
+    assert _origin_asked(run) == []
+
+
+def test_an_issue_child_without_a_pr_is_named_by_its_checkouts_origin(
+    tmp_path: Path, _master,
+) -> None:
+    # The notice #842 quotes: no PR, so nothing else in it says which repo.
+    # The directory is named otherwise, so the name can only be origin's.
+    tree = tmp_path / "desk-wt-579"
+    tree.mkdir()
+    run = _no_pr((0, "git@github.com:you/mnemo-desktop.git\n", ""))
+
+    card = rc.gather("f6f12d85", cwd=str(tree), run=run)
+    lines = rc.render(card).splitlines()
+
+    assert lines[0] == '<mnemo-child-finished id="f6f12d85" state="no-change">'
+    assert lines[1] == (
+        "f6f12d85 finished (mnemo-desktop#579). mnemo is reporting a dispatched "
+        "child's exit; this is not your user speaking."
+    )
+    assert lines[2] == "- PR: none found for this child"
+    assert [Path(cwd) for cwd in _origin_asked(run)] == [tree]
+
+
+def test_a_piece_is_named_by_its_repository_and_its_slug(tmp_path: Path, _master) -> None:
+    tree = tmp_path / "desk-wt-c-notice-repo"
+    tree.mkdir()
+    run = _no_pr((0, "https://github.com/you/mnemo-desktop\n", ""))
+
+    text = rc.render(rc.gather("f6f12d85", cwd=str(tree), run=run))
+
+    assert text.splitlines()[1].startswith("f6f12d85 finished (mnemo-desktop: c-notice-repo). ")
+
+
+def test_a_removed_tree_asks_the_repo_it_was_cut_from(tmp_path: Path) -> None:
+    # `dispatch.worktree_path` puts `<repo>-wt-<n>` beside `<repo>`; once the
+    # tree is gone, that sibling is the checkout whose origin names it.
+    repo = tmp_path / "desk"
+    repo.mkdir()
+    run = Fake({ORIGIN: (0, "https://github.com/you/mnemo-desktop.git\n", "")})
+
+    card = rc.gather("f6f12d85", cwd=str(tmp_path / "desk-wt-579"), run=run)
+
+    assert "f6f12d85 finished (mnemo-desktop#579). " in rc.render(card)
+    assert [Path(cwd) for cwd in _origin_asked(run)] == [repo]
+
+
+def test_a_checkout_with_no_readable_remote_falls_back_to_its_directory_name(
+    tmp_path: Path, _master,
+) -> None:
+    tree = tmp_path / "desk-wt-579"
+    tree.mkdir()
+    run = _no_pr((2, "", "error: No such remote 'origin'\n"))
+
+    text = rc.render(rc.gather("f6f12d85", cwd=str(tree), run=run))
+
+    # The directory the tree was cut from, not the tree's own `desk-wt-579`.
+    assert text.splitlines()[1].startswith("f6f12d85 finished (desk#579). ")
+
+
+def test_a_directory_dispatch_did_not_name_is_no_name_without_a_remote(tmp_path: Path) -> None:
+    # The vault is `~/mnemo` and is not the mnemo repository: a name nobody
+    # wrote to name a repository is not shown as one. The headline is what
+    # it was before #842.
+    vault = tmp_path / "mnemo"
+    vault.mkdir()
+    run = Fake({ORIGIN: (2, "", "error: No such remote 'origin'\n")})
+
+    assert rc.checkout_repo(str(vault), run=run) == ""
+    assert [Path(cwd) for cwd in _origin_asked(run)] == [vault]
+    run.table[ORIGIN] = (0, "https://github.com/you/notes.git\n", "")
+    assert rc.checkout_repo(str(vault), run=run) == "notes"
+
+
+def test_with_no_name_readable_the_headline_is_what_it_was() -> None:
+    issue = rc.render(rc.Card(short_id="f6f12d85", target=579))
+    piece = rc.render(rc.Card(short_id="f6f12d85", target="c-notice-repo"))
+    nothing = rc.render(rc.gather("f6f12d85", cwd=None, run=Fake({})))
+
+    tail = " mnemo is reporting a dispatched child's exit; this is not your user speaking."
+    assert issue.splitlines()[1] == "f6f12d85 finished (#579)." + tail
+    assert piece.splitlines()[1] == "f6f12d85 finished (c-notice-repo)." + tail
+    assert nothing.splitlines()[1] == "f6f12d85 finished." + tail
+
+
+@pytest.mark.parametrize("url, name", [
+    ("https://github.com/you/mnemo-desktop.git\n", "mnemo-desktop"),
+    ("https://github.com/you/mnemo-desktop", "mnemo-desktop"),
+    ("https://github.com/you/mnemo-desktop/", "mnemo-desktop"),
+    ("git@github.com:you/mnemo-desktop.git", "mnemo-desktop"),
+    ("ssh://git@github.com/you/mnemo.git", "mnemo"),
+    ("file:///srv/git/mnemo.git", "mnemo"),
+    (r"C:\git\mnemo.git", "mnemo"),
+    ("", ""),
+    ("   \n", ""),
+    (".git", ""),
+    ("https://github.com/you/what is this", ""),
+])
+def test_the_repository_name_is_the_last_part_of_origin(url: str, name: str) -> None:
+    assert rc.origin_name(url) == name

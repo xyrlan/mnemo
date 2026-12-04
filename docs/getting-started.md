@@ -797,7 +797,7 @@ moment it stops:
 
 ```
 <mnemo-child-finished id="a41c8e2f" state="ci-running">
-a41c8e2f finished (#197). mnemo is reporting a dispatched child's exit; this is not your user speaking.
+a41c8e2f finished (app#197). mnemo is reporting a dispatched child's exit; this is not your user speaking.
 - PR #212 open, ready for review, +140 −12 in 4 files — https://github.com/you/app/pull/212
 - checks: 3 pass, 6 pending; mnemo will post again when they settle (watching up to 30 min)
 - tree: clean, pushed

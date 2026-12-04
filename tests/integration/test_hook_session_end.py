@@ -375,6 +375,58 @@ def test_session_end_logs_the_one_line_fallback(
     assert "socket write failed" in row["reason"]
 
 
+THIN_TAIL = (" mnemo is reporting a dispatched child's exit; this is not your user "
+             "speaking. Run `mnemo sessions` for its state and PR.")
+
+
+def test_the_one_line_fallback_names_the_repository_and_the_target(
+    hook_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """#842: the thin notice said only the short id. A parent in another
+    repository could not tell which project's child it was."""
+    from mnemo.core.sessions import inbox, report_card
+
+    child = _dispatched_child(hook_env, parent="0ff9d810-e54d-41f3-a045-b0ccff6c5186")
+    tree = tmp_path / "desk-wt-7"
+    tree.mkdir()
+    asked = []
+
+    def fake_git(argv, cwd):
+        asked.append((tuple(argv), cwd))
+        if tuple(argv[:4]) == ("git", "remote", "get-url", "origin"):
+            return 0, "git@github.com:you/mnemo-desktop.git\n", ""
+        return 1, "", "unexpected call"
+
+    monkeypatch.setattr(report_card, "_run", fake_git)
+    sent = []
+    monkeypatch.setattr(inbox, "is_live", lambda a: True)
+    monkeypatch.setattr(inbox, "post", lambda a, t: sent.append(t) or True)
+
+    def _cannot_start(*a, **k):
+        raise OSError("no such executable")
+
+    monkeypatch.setattr(session_end, "_spawn_detached_child_report", _cannot_start)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(
+        {"session_id": child, "reason": "exit", "cwd": str(tree)})))
+    assert session_end.main() == 0
+
+    assert sent[0].splitlines() == [
+        f'{inbox.NOTICE_PREFIX} id="{child[:8]}">',  # the tag line is unchanged
+        f"{child[:8]} finished (mnemo-desktop#7)." + THIN_TAIL,
+    ]
+    assert [(argv, Path(cwd)) for argv, cwd in asked] == [
+        (("git", "remote", "get-url", "origin"), tree)]
+
+
+def test_the_one_line_fallback_with_no_name_to_read_is_what_it_was(monkeypatch):
+    from mnemo.core.sessions import report_card
+
+    monkeypatch.setattr(report_card, "_run", lambda argv, cwd: pytest.fail("nothing to ask"))
+
+    assert session_end._notice_text("c0da0f55") == (
+        '<mnemo-child-finished id="c0da0f55">\n' + "c0da0f55 finished." + THIN_TAIL)
+
+
 def test_session_end_says_nothing_for_a_session_nobody_dispatched(
     hook_env: Path, monkeypatch: pytest.MonkeyPatch,
 ):
