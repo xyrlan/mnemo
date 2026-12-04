@@ -118,12 +118,28 @@ class Card:
     report: str = ""
     report_chars: int = 0
     transcript: str = ""
+    #: The repository *target* is in, by the name GitHub knows it, or ``""``
+    #: when no name could be read (#842). See :func:`checkout_repo`.
+    repo: str = ""
 
     @property
     def label(self) -> str:
-        if isinstance(self.target, int):
-            return f"#{self.target}"
-        return str(self.target) if self.target else ""
+        return target_label(self.target, self.repo)
+
+
+def target_label(target: object, repo: str = "") -> str:
+    """What a notice's headline calls a child's target (#842).
+
+    ``mnemo-desktop#579`` for an issue, ``mnemo-desktop: <slug>`` for a piece,
+    the repository alone for neither. A parent can dispatch into another
+    repository than its own, and ``#579`` alone reads as an issue of the
+    parent's. Without a *repo*, the label is what it was before: ``#579``.
+    """
+    if isinstance(target, int) and not isinstance(target, bool):
+        return f"{repo}#{target}"
+    if target:
+        return f"{repo}: {target}" if repo else str(target)
+    return repo
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +376,68 @@ def checks(pr: str, *, cwd: Optional[str] = None, run: Runner = _run
     return counts, failing
 
 
+_NAME = re.compile(r"[\w.-]+")
+
+
+def origin_name(url: str) -> str:
+    """The repository name a remote URL ends in, or ``""`` (#842).
+
+    ``https://github.com/you/app.git``, ``git@github.com:you/app.git`` and a
+    local path all end in it, with ``.git`` or without. Anything that does
+    not end in a name is no answer.
+    """
+    tail = re.split(r"[/\\:]", (url or "").strip().rstrip("/\\"))[-1]
+    if tail.endswith(".git"):
+        tail = tail[: -len(".git")]
+    return tail if _NAME.fullmatch(tail) else ""
+
+
+def _pr_repo(pr: Optional[PR]) -> str:
+    from mnemo.core.sessions.check_runs import repo_of
+
+    full = repo_of(pr.url) if pr is not None else None
+    return full.split("/", 1)[1] if full else ""
+
+
+def checkout_repo(cwd: Optional[str], *, run: Optional[Runner] = None) -> str:
+    """The name of the repository checked out at *cwd*, or ``""`` (#842).
+
+    Asked of ``origin`` first, which is the name GitHub knows. A dispatch
+    tree is ``<repo>-wt-<target>`` beside the checkout it was cut from
+    (:func:`mnemo.core.dispatch.worktree_path`), so once the tree is removed
+    that checkout is where ``origin`` is asked.
+
+    When git has no answer, a dispatch tree's name stands in for the checkout
+    it was cut from (``desk`` for ``desk-wt-579``): a last resort, since a
+    checkout is often named otherwise than its repository. Any other
+    directory gets no name at all. Its name was written by nobody who meant
+    it to name a repository: the vault is ``~/mnemo`` on the machine #842
+    was measured on, and it is not the mnemo repository.
+
+    *run* is resolved when called, so the hook's caller is stubbed by
+    patching :func:`_run`. Never raises.
+    """
+    if not cwd:
+        return ""
+    try:
+        from mnemo.core.dispatch import WORKTREE_SUFFIX, issue_for_cwd
+
+        tree = Path(cwd)
+        root = None
+        if issue_for_cwd(cwd) is not None:
+            # `-wt-` cannot be absent here: issue_for_cwd matched on it.
+            root = Path(str(cwd).rstrip("/\\").rsplit(WORKTREE_SUFFIX, 1)[0])
+        where = tree if tree.is_dir() else root if root and root.is_dir() else None
+        if where is not None:
+            code, out, _ = (run or _run)(["git", "remote", "get-url", "origin"], str(where))
+            name = origin_name(out) if code == 0 else ""
+            if name:
+                return name
+        return root.name if root is not None else ""
+    except Exception:  # noqa: BLE001 — a name is a convenience; never fail the notice
+        return ""
+
+
 def _git(args: Sequence[str], tree: Path, run: Runner) -> Tuple[int, str]:
     code, out, _ = run(["git", *args], str(tree))
     return code, out
@@ -410,6 +488,9 @@ def gather(
                 pr = pr_by_url(url, run=run)
                 if pr is not None and (not own or pr.head_ref == own):
                     card.pr = pr
+        # The PR's URL first: a PR opened from a fork lives upstream, where
+        # the issue is, while the tree's origin is the fork.
+        card.repo = _pr_repo(card.pr) or checkout_repo(cwd, run=run)
 
         if card.tree_seen and tree is not None:
             if card.pr is not None and card.pr.head:

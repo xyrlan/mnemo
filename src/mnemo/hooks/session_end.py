@@ -490,7 +490,7 @@ def _maybe_schedule_propose(
             pass
 
 
-def _notice_text(short_id: str, detail: str | None = None) -> str:
+def _notice_text(short_id: str, detail: str | None = None, cwd: str = "") -> str:
     """The one line a parent is told. Opens with the marker that keeps it out
     of the unblock population (:data:`inbox.NOTICE_PREFIX`).
 
@@ -498,13 +498,29 @@ def _notice_text(short_id: str, detail: str | None = None) -> str:
     resolves it elsewhere — and a notice that guessed at one would be the kind
     of unbacked report #306 exists to prevent. So this says the child exited
     and points at the command that knows the rest.
+
+    What *cwd* says is not a guess, and since #842 the headline carries it as
+    the report card's does: the target the tree's name encodes, and the
+    repository its ``origin`` names (``mnemo-desktop#579``). A parent can
+    dispatch into another repository than its own, and a bare short id, or
+    a bare ``#579``, reads as one of its own.
     """
     from mnemo.core.sessions.inbox import NOTICE_PREFIX
 
+    named = ""
+    if cwd:
+        try:
+            from mnemo.core.dispatch import issue_for_cwd
+            from mnemo.core.sessions.report_card import checkout_repo, target_label
+
+            named = target_label(issue_for_cwd(cwd), checkout_repo(cwd))
+        except Exception:  # noqa: BLE001 — a name is a convenience; never lose the notice
+            named = ""
+    where = f" ({named})" if named else ""
     tail = f" — {detail}" if detail else ""
     return (
         f'{NOTICE_PREFIX} id="{short_id}">\n'
-        f"{short_id} finished{tail}. mnemo is reporting a dispatched child's exit; "
+        f"{short_id} finished{where}{tail}. mnemo is reporting a dispatched child's exit; "
         f"this is not your user speaking. Run `mnemo sessions` for its state and PR."
     )
 
@@ -581,7 +597,7 @@ def _maybe_notify_parent(
     address, why = inbox.resolve(vault, parent)
     if address is None:
         # Held, not dropped (#586): the parent sees it at its next prompt.
-        report_card.undelivered(vault, row, why, text=_notice_text(short_id))
+        report_card.undelivered(vault, row, why, text=_notice_text(short_id, cwd=cwd))
         return
 
     import uuid
@@ -606,7 +622,7 @@ def _maybe_notify_parent(
 
     from mnemo.core.sessions import inbound_policy
 
-    text = _notice_text(short_id)
+    text = _notice_text(short_id, cwd=cwd)
     child_mode = inbound_policy.last_mode(Path(transcript) if transcript else None)
     look = inbox.outlook(vault, parent, text, child_mode=child_mode)
     why = inbox.deliver(vault, parent, text, attest=look.attest)
