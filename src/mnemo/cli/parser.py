@@ -554,6 +554,12 @@ def _build_parser() -> argparse.ArgumentParser:
     statusline.add_argument("--remove", action="store_true",
                             help="remove it and restore any status line it replaced")
     sub.add_parser("statusline-compose")
+    update = sub.add_parser(
+        "update",
+        help="update this copy in place (keeps the tool environment, so open sessions survive)",
+    )
+    update.add_argument("--dry-run", action="store_true",
+                        help="say how this copy was installed and what would run, then stop")
     uninstall = sub.add_parser("uninstall", help="remove hooks (keeps vault)")
     uninstall.add_argument("--yes", "-y", action="store_true")
     uninstall.add_argument(

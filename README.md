@@ -57,9 +57,12 @@ pipx install mnemo-claude    # or: uv tool install mnemo-claude
 mnemo init                   # global, or `mnemo init --project`
 ```
 
-Both need Python 3.8+ (uv brings its own). Details, including what `mnemo
-init` writes, how to undo it, and what to do if the plugin lands on top of an
-older install, in [docs/getting-started.md](docs/getting-started.md).
+Both need Python 3.8+ (uv brings its own). Update either with `mnemo update`,
+which keeps the tool environment in place; on Windows, a `--reinstall` with a
+Claude Code session open leaves mnemo uninstalled ([why](docs/getting-started.md#updating)).
+Details, including what `mnemo init` writes, how to undo it, and what to do if
+the plugin lands on top of an older install, in
+[docs/getting-started.md](docs/getting-started.md).
 
 </details>
 
